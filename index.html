@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>看不到的展覽 — Three.js AR 導覽 Prototype</title>
+<style>
+  :root{
+    --bg:#101014; --panel:#1a1a21; --panel2:#22222c; --line:#333341;
+    --ink:#f2efe6; --muted:#a7a294; --gold:#d8a94e; --teal:#57c7b8;
+    --red:#e06c5a; --amber:#e0a458; --green:#7fc97f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+  header{padding:20px 20px 8px;max-width:1180px;margin:0 auto}
+  .kicker{color:var(--gold);letter-spacing:.35em;font-size:12px}
+  h1{margin:6px 0 4px;font-size:clamp(28px,5vw,44px);font-weight:800}
+  .sub{color:var(--muted);margin:0;font-size:15px;line-height:1.6}
+  .sub b{color:var(--ink)}
+  main{max-width:1180px;margin:0 auto;padding:14px 20px 40px;
+    display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:16px}
+  @media(max-width:860px){main{grid-template-columns:1fr}}
+  .stage-card{background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+  .tabs{display:flex;gap:8px;padding:12px 12px 0;flex-wrap:wrap}
+  .tab{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--muted);
+    padding:9px 14px;border-radius:999px;font-size:14px;cursor:pointer}
+  .tab.on{color:#141310;background:var(--gold);border-color:var(--gold);font-weight:700}
+  .tab .crowd{font-size:12px;opacity:.85;margin-left:6px}
+  #stage{position:relative;height:min(62vh,560px);min-height:380px;touch-action:none;
+    background:radial-gradient(ellipse at 50% 78%,#2c2a33 0%,#17171e 55%,#101014 100%)}
+  #stage.ar{background:#000}
+  #cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+  #stage.ar #cam{display:block}
+  #gl{position:absolute;inset:0}
+  #gl canvas{display:block}
+  .hotspot{position:absolute;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;
+    border:2px solid #fff;background:rgba(216,169,78,.92);color:#141310;font-weight:800;
+    cursor:pointer;z-index:5;font-size:14px;line-height:1}
+  .hotspot.on{background:var(--teal)}
+  .stage-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;
+    padding:12px;border-top:1px solid var(--line)}
+  .btn{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--ink);
+    padding:10px 16px;border-radius:12px;font-size:14px;cursor:pointer}
+  .btn.primary{background:var(--teal);border-color:var(--teal);color:#0c1a17;font-weight:800}
+  .btn.warn{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+  .hint{color:var(--muted);font-size:12.5px;margin-left:auto}
+  .side{display:flex;flex-direction:column;gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px}
+  .card h2{margin:0 0 8px;font-size:17px}
+  .card p{margin:6px 0;color:var(--muted);line-height:1.65;font-size:14px}
+  .card p b{color:var(--ink)}
+  .meter{height:10px;border-radius:99px;background:#2c2c38;overflow:hidden;margin:8px 0 4px}
+  .meter i{display:block;height:100%;border-radius:99px;transition:width .6s}
+  .row{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+  .big{font-size:26px;font-weight:800}
+  .route{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+  .route li{display:flex;justify-content:space-between;gap:10px;background:var(--panel2);
+    border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px}
+  .route li small{color:var(--muted)}
+  .tag{font-size:12px;padding:2px 9px;border-radius:99px;font-weight:700;white-space:nowrap}
+  .tag.hot{background:rgba(224,108,90,.18);color:var(--red)}
+  .tag.mid{background:rgba(224,164,88,.18);color:var(--amber)}
+  .tag.low{background:rgba(127,201,127,.18);color:var(--green)}
+  .layers{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+  @media(max-width:560px){.layers{grid-template-columns:1fr}}
+  .layer{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:12px}
+  .layer h3{margin:0 0 6px;font-size:14.5px;color:var(--gold)}
+  .layer p{margin:0;font-size:13px}
+  #detailTitle{color:var(--teal)}
+  .note{max-width:1180px;margin:0 auto;padding:0 20px 34px;color:var(--muted);
+    font-size:12.5px;line-height:1.7}
+  input[type=range]{accent-color:var(--teal);width:130px}
+  #arMsg{display:none}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+</head>
+<body>
+<header>
+  <div class="kicker">THREE.JS × AR 導覽 PROTOTYPE</div>
+  <h1>看不到的展覽</h1>
+  <p class="sub">展覽最熱門的展品，恰恰是最多人看不到的。<b>人再多，也看得到展覽</b> ——
+  先用 3D 把細節看清楚，人潮散了，再去看真品那一眼。</p>
+</header>
+
+<main>
+  <section class="stage-card">
+    <div class="tabs" id="tabs"></div>
+    <div id="stage">
+      <video id="cam" autoplay playsinline muted></video>
+      <div id="gl"></div>
+    </div>
+    <div class="stage-bar">
+      <button class="btn primary" id="arBtn">📷 開相機 AR 疊加</button>
+      <button class="btn" id="spinBtn">自動旋轉：開</button>
+      <label class="hint" id="sizeWrap" style="display:none">展品大小
+        <input type="range" id="sizeRange" min="55" max="170" value="100"></label>
+      <span class="hint" id="dragHint">拖曳旋轉 · 滾輪／雙指縮放 · 點金色熱點看細節</span>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="card">
+      <h2 id="exName"></h2>
+      <p id="exDesc"></p>
+      <div class="row"><span>展櫃前人潮（示意）</span><span class="big" id="crowdNum"></span></div>
+      <div class="meter"><i id="crowdBar"></i></div>
+      <p id="crowdAdvice"></p>
+      <button class="btn primary" id="queueBtn">加入虛擬排隊</button>
+      <p id="queueState"></p>
+    </div>
+
+    <div class="card">
+      <h2>細節熱點</h2>
+      <p><b id="detailTitle">點展品上的金色圓點</b></p>
+      <p id="detailBody">熱點會跟著模型一起轉。擠在展櫃前看不到的銘文、紋飾和修復痕跡，
+      在這裡先看清楚，走到真品前就知道要看哪裡。</p>
+    </div>
+
+    <div class="card">
+      <div class="row"><h2 style="margin:0">依人潮排的路線</h2>
+      <button class="btn" id="routeBtn">重新排</button></div>
+      <p>熱門的先在手機上看，人少的先去現場。順序換一下，整趟就不擠了。</p>
+      <ul class="route" id="route"></ul>
+    </div>
+  </aside>
+</main>
+
+<section style="max-width:1180px;margin:0 auto;padding:0 20px 8px">
+  <div class="card">
+    <h2>未來看展覽，分三層</h2>
+    <div class="layers">
+      <div class="layer"><h3>到場前 · 預習</h3>
+        <p>在家用 3D 把展品看清楚，知道哪件值得排隊、哪件跳過，路線出門前就排好。</p></div>
+      <div class="layer"><h3>現場 · AR 疊資訊</h3>
+        <p>手機對著展櫃，說明、原本的顏色、修復過程疊在真品上。看的是真品，資訊是虛擬的。</p></div>
+      <div class="layer"><h3>人牆時 · 遠端細看</h3>
+        <p>熱門展品前擠不進去，先在旁邊用 3D 看細節，等人散了再走過去。虛擬不是取代真品，是把等待變成預習。</p></div>
+    </div>
+    <p id="arMsg"></p>
+  </div>
+</section>
+
+<p class="note">Prototype 說明：展品是程式生成的示意模型，人潮與排隊數字為示意。
+相機模式是「相機畫面＋3D 疊加」，iPhone 與 Android 瀏覽器都能開，但模型不會黏在桌面上定位；
+真 AR 定位在 Android 可走 WebXR，iPhone 需另做 AR Quick Look（USDZ 模型）版本，那是下一步。</p>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* ---------- 資料 ---------- */
+const EXHIBITS = [
+  { id:'ding', name:'青銅鼎', era:'商代晚期 · 示意展品', crowd:92,
+    desc:'鎮館之寶，展櫃前永遠三層人牆。鼎身饕餮紋和內壁銘文，站在警戒線外根本看不到。',
+    spots:[
+      {p:[0,1.05,0.95], t:'饕餮紋', b:'鼎腹正面的獸面紋，左右對稱。現場燈光反光加上距離，這個紋飾在展櫃前幾乎讀不出來，3D 可以轉到正光面慢慢看。'},
+      {p:[0.85,1.45,0.35], t:'立耳', b:'兩側立耳是搬運與懸掛的位置。耳身的雲雷紋是判斷年代的線索之一。'},
+      {p:[-0.55,0.25,0.55], t:'三足', b:'柱足承重，足跟的鑄造痕跡保留了當時的工藝資訊，修復紀錄也從這裡看。'}]},
+  { id:'vase', name:'青花瓷瓶', era:'明代 · 示意展品', crowd:64,
+    desc:'瓶身纏枝蓮紋要繞一圈才看得完整，展櫃裡只能看到正面三分之一。',
+    spots:[
+      {p:[0,1.55,0.42], t:'瓶口弦紋', b:'口沿的兩道弦紋是拉坯留下的節奏，釉色在這裡最薄、透出胎土的白。'},
+      {p:[0.62,0.85,0.35], t:'纏枝蓮紋', b:'青花發色深淺不一，是鈷料濃淡造成的。轉一圈看，紋飾的起筆和收筆找得到。'},
+      {p:[-0.45,0.15,0.45], t:'圈足', b:'足底的火石紅是胎土含鐵在高溫下氧化的痕跡，真品鑑定的重要位置。'}]},
+  { id:'bi', name:'玉璧', era:'戰國 · 示意展品', crowd:38,
+    desc:'人最少的一件，可以直接去現場。玉璧的穀紋要斜著光才看得出來，AR 疊加正好補這一課。',
+    spots:[
+      {p:[0.75,0.75,0.18], t:'穀紋', b:'滿佈器表的乳丁狀穀紋，象徵五穀豐登。正面光下幾乎消失，側光才浮出來。'},
+      {p:[0,1.15,0.15], t:'沁色', b:'邊緣的褐色沁是兩千年埋藏的痕跡，每一塊顏色都是時間的紀錄。'},
+      {p:[-0.8,-0.4,0.18], t:'好（孔）', b:'中央圓孔稱「好」，孔壁的旋切痕能看出當時用管鑽加工的手法。'}]},
+];
+
+/* ---------- Three.js 場景 ---------- */
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+document.getElementById('gl').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, 1, .1, 100);
+camera.position.set(0, 1.5, 6.4);
+
+scene.add(new THREE.AmbientLight(0xfff2dd, .85));
+const key = new THREE.DirectionalLight(0xffe6bb, 2.2); key.position.set(3,5,4); scene.add(key);
+const rim = new THREE.DirectionalLight(0x7fd8cc, 1.1); rim.position.set(-4,2,-3); scene.add(rim);
+
+const pedestal = new THREE.Mesh(
+  new THREE.CylinderGeometry(1.55,1.7,.28,48),
+  new THREE.MeshStandardMaterial({color:0x2a2a34, roughness:.85}));
+pedestal.position.y = -1.28; scene.add(pedestal);
+const glow = new THREE.Mesh(
+  new THREE.RingGeometry(1.56,1.66,64),
+  new THREE.MeshBasicMaterial({color:0xd8a94e, side:THREE.DoubleSide}));
+glow.rotation.x = -Math.PI/2; glow.position.y = -1.13; scene.add(glow);
+
+function lathe(points, mat, seg=64){
+  const pts = points.map(p=>new THREE.Vector2(p[0],p[1]));
+  return new THREE.Mesh(new THREE.LatheGeometry(pts,seg), mat);
+}
+function buildDing(){
+  const g = new THREE.Group();
+  const bronze = new THREE.MeshStandardMaterial({color:0x6e5a33, metalness:.75, roughness:.42});
+  const dark   = new THREE.MeshStandardMaterial({color:0x4c3e24, metalness:.7, roughness:.55});
+  g.add(lathe([[0.01,-0.72],[0.72,-0.7],[0.98,-0.42],[1.05,0.05],[1.0,0.5],[0.94,0.72],[1.02,0.8],[1.02,0.92],[0.9,0.92],[0.88,0.78]], bronze));
+  // 紋飾帶
+  for(const [y,r] of [[0.42,1.02],[0.02,1.07],[-0.38,0.99]]){
+    const band = new THREE.Mesh(new THREE.TorusGeometry(r,.035,10,72), dark);
+    band.rotation.x = Math.PI/2; band.position.y = y; g.add(band);
+  }
+  // 饕餮紋乳丁
+  for(let i=0;i<28;i++){
+    const a = i/28*Math.PI*2;
+    const bump = new THREE.Mesh(new THREE.SphereGeometry(.055,10,10), dark);
+    bump.position.set(Math.sin(a)*1.04, 0.22, Math.cos(a)*1.04); g.add(bump);
+  }
+  // 立耳
+  for(const s of [-1,1]){
+    const ear = new THREE.Mesh(new THREE.TorusGeometry(.3,.075,12,28,Math.PI), bronze);
+    ear.position.set(s*.82,.92,0); ear.rotation.z = s>0?0:0; g.add(ear);
+    for(const dz of [-.28,.28]){
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,.34,12), bronze);
+      post.position.set(s*.82,.82,dz); g.add(post);
+    }
+  }
+  // 三足
+  for(let i=0;i<3;i++){
+    const a = i/3*Math.PI*2 + Math.PI/6;
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(.13,.17,.85,16), bronze);
+    leg.position.set(Math.sin(a)*.62,-1.02,Math.cos(a)*.62); g.add(leg);
+  }
+  return g;
+}
+function vaseTexture(){
+  const c = document.createElement('canvas'); c.width=1024; c.height=1024;
+  const x = c.getContext('2d');
+  x.fillStyle='#eef1f4'; x.fillRect(0,0,1024,1024);
+  x.strokeStyle='#274b8f'; x.fillStyle='#274b8f';
+  for(const y of [90,130,860,905]){ x.lineWidth=10; x.beginPath();
+    x.moveTo(0,y); x.lineTo(1024,y); x.stroke(); }
+  // 纏枝蓮：波浪藤蔓 + 花苞
+  x.lineWidth=9; x.beginPath();
+  for(let i=0;i<=1024;i+=8){ const y=500+Math.sin(i/1024*Math.PI*6)*130;
+    i===0?x.moveTo(i,y):x.lineTo(i,y); }
+  x.stroke();
+  for(let i=0;i<6;i++){
+    const cx=85+i*170, cy=500+Math.sin((cx)/1024*Math.PI*6)*130;
+    for(let k=0;k<6;k++){ const a=k/6*Math.PI*2;
+      x.beginPath(); x.ellipse(cx+Math.cos(a)*52, cy+Math.sin(a)*52, 44, 20, a, 0, Math.PI*2);
+      x.globalAlpha=.75; x.fill(); x.globalAlpha=1; }
+    x.beginPath(); x.arc(cx,cy,26,0,Math.PI*2); x.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping;
+  return t;
+}
+function buildVase(){
+  const g = new THREE.Group();
+  const porcelain = new THREE.MeshStandardMaterial({
+    map:vaseTexture(), roughness:.18, metalness:.05});
+  g.add(lathe([[0.01,-1.05],[0.52,-1.05],[0.58,-0.95],[0.72,-0.55],[0.78,-0.05],
+    [0.7,0.45],[0.45,0.85],[0.34,1.1],[0.36,1.38],[0.44,1.5],[0.46,1.6],[0.36,1.6],[0.3,1.42]], porcelain));
+  return g;
+}
+function buildBi(){
+  const g = new THREE.Group();
+  const jade = new THREE.MeshStandardMaterial({color:0x7fae8d, roughness:.32, metalness:.08});
+  const dark = new THREE.MeshStandardMaterial({color:0x5d8a6c, roughness:.4});
+  const disc = lathe([[0.34,-0.09],[1.02,-0.09],[1.12,0],[1.02,0.09],[0.34,0.09],[0.28,0],[0.34,-0.09]], jade);
+  disc.rotation.x = Math.PI/2; g.add(disc);
+  for(const ring of [0.52,0.72,0.92]){
+    const n = Math.round(ring*26);
+    for(let i=0;i<n;i++){
+      const a=i/n*Math.PI*2;
+      const bump=new THREE.Mesh(new THREE.SphereGeometry(.045,10,10), dark);
+      bump.position.set(Math.cos(a)*ring, Math.sin(a)*ring, .1); g.add(bump);
+      const back=bump.clone(); back.position.z=-.1; g.add(back);
+    }
+  }
+  g.position.y = .12;
+  return g;
+}
+const builders = {ding:buildDing, vase:buildVase, bi:buildBi};
+const models = {};
+for(const e of EXHIBITS){ models[e.id]=builders[e.id](); models[e.id].visible=false; scene.add(models[e.id]); }
+
+/* ---------- 狀態與互動 ---------- */
+let current = EXHIBITS[0], rotY=.5, rotX=.08, dist=6.4, spinning=true, arMode=false, arScale=1;
+const spotEls = [];
+function showExhibit(e){
+  current = e;
+  for(const k in models) models[k].visible = (k===e.id);
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on', t.dataset.id===e.id));
+  document.getElementById('exName').textContent = e.name;
+  document.getElementById('exDesc').textContent = e.era+'。'+e.desc;
+  const num=document.getElementById('crowdNum'), bar=document.getElementById('crowdBar');
+  num.textContent = e.crowd+'%'; bar.style.width=e.crowd+'%';
+  bar.style.background = e.crowd>80?'var(--red)':e.crowd>50?'var(--amber)':'var(--green)';
+  document.getElementById('crowdAdvice').innerHTML = e.crowd>80
+    ? '<b>建議：先在這裡看 3D 細節</b>，加入虛擬排隊，輪到你再走過去看真品。'
+    : e.crowd>50 ? '<b>建議：先看熱點細節</b>，到現場直接找重點，不用在展櫃前慢慢找。'
+    : '<b>建議：直接去現場</b>，人少，AR 疊加看紋飾剛剛好。';
+  document.getElementById('queueState').textContent='';
+  queue = null;
+  // 熱點
+  spotEls.forEach(el=>el.remove()); spotEls.length=0;
+  e.spots.forEach((s,i)=>{
+    const b=document.createElement('button');
+    b.className='hotspot'; b.textContent=i+1; b.title=s.t;
+    b.onclick=()=>{
+      spotEls.forEach(el=>el.classList.remove('on')); b.classList.add('on');
+      document.getElementById('detailTitle').textContent=(i+1)+' · '+s.t;
+      document.getElementById('detailBody').textContent=s.b;
+    };
+    stage.appendChild(b); spotEls.push(b);
+  });
+  document.getElementById('detailTitle').textContent='點展品上的金色圓點';
+  document.getElementById('detailBody').textContent='熱點會跟著模型一起轉。擠在展櫃前看不到的銘文、紋飾和修復痕跡，在這裡先看清楚，走到真品前就知道要看哪裡。';
+}
+const tabs=document.getElementById('tabs');
+for(const e of EXHIBITS){
+  const b=document.createElement('button');
+  b.className='tab'; b.dataset.id=e.id;
+  b.innerHTML=e.name+'<span class="crowd">人潮 '+e.crowd+'%</span>';
+  b.onclick=()=>showExhibit(e); tabs.appendChild(b);
+}
+
+/* 拖曳 / 縮放 */
+const pointers=new Map(); let lastPinch=0;
+stage.addEventListener('pointerdown',e=>{pointers.set(e.pointerId,[e.clientX,e.clientY]);
+  stage.setPointerCapture(e.pointerId); spinning=false; syncSpin();});
+stage.addEventListener('pointermove',e=>{
+  if(!pointers.has(e.pointerId))return;
+  const [px,py]=pointers.get(e.pointerId);
+  pointers.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pointers.size===1){ rotY+=(e.clientX-px)*.01; rotX+=(e.clientY-py)*.006;
+    rotX=Math.max(-.7,Math.min(.9,rotX)); }
+  else if(pointers.size===2){
+    const pts=[...pointers.values()];
+    const d=Math.hypot(pts[0][0]-pts[1][0],pts[0][1]-pts[1][1]);
+    if(lastPinch) dist=Math.max(3.6,Math.min(10,dist*lastPinch/d));
+    lastPinch=d;
+  }
+});
+const endPointer=e=>{pointers.delete(e.pointerId); lastPinch=0;};
+stage.addEventListener('pointerup',endPointer);
+stage.addEventListener('pointercancel',endPointer);
+stage.addEventListener('wheel',e=>{e.preventDefault();
+  dist=Math.max(3.6,Math.min(10,dist+e.deltaY*.01));},{passive:false});
+
+const spinBtn=document.getElementById('spinBtn');
+function syncSpin(){ spinBtn.textContent='自動旋轉：'+(spinning?'開':'關'); }
+spinBtn.onclick=()=>{spinning=!spinning; syncSpin();};
+
+/* 虛擬排隊（示意） */
+let queue=null, queueTimer=null;
+document.getElementById('queueBtn').onclick=()=>{
+  if(queue) return;
+  queue = current.crowd>80?14:current.crowd>50?7:2;
+  const el=document.getElementById('queueState');
+  const tick=()=>{
+    if(queue===null){clearInterval(queueTimer);return;}
+    if(queue<=0){ el.innerHTML='<b style="color:var(--teal)">輪到你了</b> —— 現在走過去看真品，展櫃前的位置留給你。';
+      clearInterval(queueTimer); queue=null; return; }
+    el.innerHTML='虛擬排隊中，前面還有 <b>'+queue+'</b> 組。這段時間先把上面的熱點看完。';
+    queue--;
+  };
+  tick(); queueTimer=setInterval(tick,1600);
+};
+
+/* 路線 */
+function renderRoute(){
+  const sorted=[...EXHIBITS].sort((a,b)=>a.crowd-b.crowd);
+  document.getElementById('route').innerHTML=sorted.map((e,i)=>{
+    const cls=e.crowd>80?'hot':e.crowd>50?'mid':'low';
+    const label=e.crowd>80?'先看 3D':e.crowd>50?'看完熱點再去':'直接去現場';
+    return '<li><span>'+(i+1)+'. '+e.name+' <small>人潮 '+e.crowd+'%</small></span>'+
+      '<span class="tag '+cls+'">'+label+'</span></li>';
+  }).join('');
+}
+document.getElementById('routeBtn').onclick=()=>{
+  EXHIBITS.forEach(e=>e.crowd=Math.max(15,Math.min(97,
+    e.crowd+Math.round((Math.random()-.5)*24))));
+  document.querySelectorAll('.tab').forEach(t=>{
+    const e=EXHIBITS.find(x=>x.id===t.dataset.id);
+    t.innerHTML=e.name+'<span class="crowd">人潮 '+e.crowd+'%</span>';});
+  showExhibit(current); renderRoute();
+};
+
+/* 相機 AR 疊加 */
+const arBtn=document.getElementById('arBtn'), cam=document.getElementById('cam');
+let stream=null;
+arBtn.onclick=async()=>{
+  const msg=document.getElementById('arMsg');
+  if(arMode){
+    stream?.getTracks().forEach(t=>t.stop()); stream=null;
+    arMode=false; stage.classList.remove('ar');
+    arBtn.textContent='📷 開相機 AR 疊加'; arBtn.className='btn primary';
+    document.getElementById('sizeWrap').style.display='none';
+    pedestal.visible=glow.visible=true; return;
+  }
+  try{
+    stream=await navigator.mediaDevices.getUserMedia(
+      {video:{facingMode:'environment'}, audio:false});
+    cam.srcObject=stream; arMode=true; stage.classList.add('ar');
+    arBtn.textContent='關閉相機'; arBtn.className='btn warn';
+    document.getElementById('sizeWrap').style.display='';
+    pedestal.visible=glow.visible=false;
+    msg.style.display='block';
+    msg.innerHTML='<b>相機 AR 疊加已開啟。</b>把展品拖到桌面或展櫃的位置，用大小滑桿調整比例。'+
+      '這是相機畫面疊加，模型不會黏在平面上定位；iPhone 與 Android 都能這樣開。';
+  }catch(err){
+    msg.style.display='block';
+    msg.innerHTML='<b>相機開不起來。</b>可能是瀏覽器沒給權限，或這個頁面不是在 https 下開啟。'+
+      '3D 導覽本身不受影響，照樣可以轉、可以看熱點。';
+  }
+};
+document.getElementById('sizeRange').oninput=e=>{ arScale=e.target.value/100; };
+
+/* ---------- 繪製 ---------- */
+function resize(){
+  const w=stage.clientWidth, h=stage.clientHeight;
+  renderer.setSize(w,h); camera.aspect=w/h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage); resize();
+
+const v=new THREE.Vector3();
+function frame(){
+  requestAnimationFrame(frame);
+  if(spinning) rotY+=.006;
+  const m=models[current.id];
+  m.rotation.set(rotX,rotY,0);
+  const s=arMode?arScale:1; m.scale.setScalar(s);
+  camera.position.set(0,1.5,dist); camera.lookAt(0,.1,0);
+  renderer.render(scene,camera);
+  // 熱點投影到畫面
+  const w=stage.clientWidth, h=stage.clientHeight;
+  current.spots.forEach((spot,i)=>{
+    v.set(...spot.p).multiplyScalar(s).applyEuler(m.rotation);
+    if(current.id==='bi') v.y+=.12*s;
+    v.project(camera);
+    const el=spotEls[i]; if(!el)return;
+    const behind=v.z>1, facing=v.z<.999;
+    el.style.left=((v.x*.5+.5)*w)+'px';
+    el.style.top=((-v.y*.5+.5)*h)+'px';
+    // 背面熱點淡出，避免穿透模型誤導
+    const local=new THREE.Vector3(...spot.p).applyEuler(m.rotation);
+    el.style.opacity=(!behind && local.z>-0.15)?'1':'0.18';
+    el.style.pointerEvents=(!behind && local.z>-0.15)?'auto':'none';
+  });
+}
+showExhibit(EXHIBITS[0]); renderRoute(); syncSpin(); frame();
+</script>
+</body>
+</html>
